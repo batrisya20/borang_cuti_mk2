@@ -1,175 +1,130 @@
 <?php
 session_start();
 
-$error = $_SESSION['error'] ?? "";
-unset($_SESSION['error']);
+$sumber = $_GET['sumber'] ?? '';
+
+// kalau tak pilih apa-apa, tapi data session ada -> papar data session
+if ($sumber == '' && isset($_SESSION['data'])) {
+    $sumber = 'session';
+}
+
+$nilai = ['nama'=>'','no_matrik'=>'','emel'=>'','tarikh_mula'=>'','tarikh_tamat'=>'','sebab'=>''];
+$errors = $_SESSION['errors'] ?? [];
+$berjaya = $_SESSION['berjaya'] ?? '';
+
+if (!empty($_SESSION['old'])) {
+    // lepas error, kekalkan apa user dah taip
+    $nilai = array_merge($nilai, $_SESSION['old']);
+} elseif ($sumber == 'hantar' && isset($_SESSION['data_hantar'])) {
+    // lepas tekan Hantar, data kekal dalam borang
+    $nilai = $_SESSION['data_hantar'];
+} elseif ($sumber == 'session' && isset($_SESSION['data'])) {
+    $nilai = $_SESSION['data'];
+} elseif ($sumber == 'cookies') {
+    foreach ($nilai as $k => $v) {
+        $nilai[$k] = $_COOKIE["borang_$k"] ?? '';
+    }
+} elseif ($sumber == 'mysql') {
+    $conn = mysqli_connect("localhost", "root", "", "db_permohonan");
+    $r = mysqli_query($conn, "SELECT * FROM permohonan ORDER BY id DESC LIMIT 1");
+    if ($row = mysqli_fetch_assoc($r)) $nilai = $row;
+}
+unset($_SESSION['errors'], $_SESSION['old'], $_SESSION['berjaya']);
+
+function e($v) { return htmlspecialchars($v ?? ''); }
 ?>
-
 <!DOCTYPE html>
-<html lang="ms">
-
+<html>
 <head>
-    <meta charset="UTF-8">
-
-    <meta name="viewport"
-    content="width=device-width, initial-scale=1">
-
-    <title>Borang Permohonan Cuti</title>
-
-    <!-- BOOTSTRAP 5 -->
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
-    rel="stylesheet">
-
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Borang Permohonan Cuti</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
 </head>
-
 <body class="bg-light">
 
-<div class="container mt-5 mb-5">
+  <!-- lebar borang: tukar 600px kalau nak lebih kecil / besar -->
+  <div class="container my-4" style="max-width: 600px;">
 
-    <div class="card shadow p-4">
+    <div class="text-end mb-2">
+      [ <a href="#" onclick="simpanKe('session'); return false;">Session</a> ]
+      [ <a href="#" onclick="simpanKe('cookies'); return false;">Cookies</a> ]
+      [ <a href="#" onclick="simpanKe('mysql'); return false;">MySQL</a> ]
+    </div>
 
-        <!-- TAJUK -->
-        <h2 class="text-center mb-4">
-            BORANG PERMOHONAN CUTI
-        </h2>
+    <div class="card shadow-sm">
+      <div class="card-body p-4">
 
-       <!-- 3 BUTTON -->
-<div class="text-end mb-4">
+        <h3 class="text-center mb-4">Borang Permohonan Cuti</h3>
 
-    <a href="proses.php?papar=session"
-    class="btn btn-link text-decoration-none text-dark p-1">
-        [Session]
-    </a>
-
-    <a href="proses.php?papar=cookies"
-    class="btn btn-link text-decoration-none text-dark p-1">
-        [Cookies]
-    </a>
-
-    <a href="proses.php?papar=mysql"
-    class="btn btn-link text-decoration-none text-dark p-1">
-        [MySQL]
-    </a>
-
-</div>
-
-        <!-- ERROR MESSAGE -->
-        <?php if ($error != ""): ?>
-
-            <div class="alert alert-danger">
-                <?php echo htmlspecialchars($error); ?>
-            </div>
-
+        <?php if ($berjaya): ?>
+          <div class="alert alert-success"><?= e($berjaya) ?></div>
         <?php endif; ?>
 
-        <!-- SUCCESS MESSAGE -->
-        <?php if (isset($_GET['berjaya'])): ?>
+        <form id="borang" action="proses.php" method="POST">
 
-            <div class="alert alert-success">
-                Permohonan cuti berjaya dihantar!
-            </div>
+          <input type="hidden" name="simpan" id="simpan" value="">
 
-        <?php endif; ?>
+          <div class="mb-3">
+            <label class="form-label">Nama <span class="text-danger">*</span></label>
+            <input type="text" name="nama" class="form-control" value="<?= e($nilai['nama']) ?>">
+            <small class="text-danger"><?= $errors['nama'] ?? '' ?></small>
+          </div>
 
+          <div class="mb-3">
+            <label class="form-label">No. Matrik <span class="text-danger">*</span></label>
+            <input type="text" name="no_matrik" class="form-control" value="<?= e($nilai['no_matrik']) ?>">
+            <small class="text-danger"><?= $errors['no_matrik'] ?? '' ?></small>
+          </div>
 
-        <!-- BORANG -->
-        <form action="proses.php" method="POST">
+          <div class="mb-3">
+            <label class="form-label">Emel</label>
+            <input type="email" name="emel" class="form-control" value="<?= e($nilai['emel']) ?>">
+          </div>
 
-            <!-- 1. NAMA -->
-            <div class="mb-3">
+          <div class="mb-3">
+            <label class="form-label">Tarikh Mula Cuti</label>
+            <input type="date" name="tarikh_mula" class="form-control" value="<?= e($nilai['tarikh_mula']) ?>">
+          </div>
 
-                <label class="form-label">
-                    Nama Penuh *
-                </label>
+          <div class="mb-3">
+            <label class="form-label">Tarikh Tamat Cuti</label>
+            <input type="date" name="tarikh_tamat" class="form-control" value="<?= e($nilai['tarikh_tamat']) ?>">
+          </div>
 
-                <input type="text"
-                name="nama"
-                class="form-control"
-                placeholder="Masukkan nama penuh"
-                required>
+          <div class="mb-3">
+            <label class="form-label">Sebab Cuti</label>
+            <textarea name="sebab" class="form-control" rows="3"><?= e($nilai['sebab']) ?></textarea>
+          </div>
 
-            </div>
-
-
-            <!-- 2. NO MATRIK -->
-            <div class="mb-3">
-
-                <label class="form-label">
-                    No. Matrik *
-                </label>
-
-                <input type="text"
-                name="matrik"
-                class="form-control"
-                placeholder="Masukkan nombor matrik"
-                required>
-
-            </div>
-
-
-            <!-- 3. TARIKH MULA -->
-            <div class="mb-3">
-
-                <label class="form-label">
-                    Tarikh Mula Cuti
-                </label>
-
-                <input type="date"
-                name="tarikh_mula"
-                class="form-control">
-
-            </div>
-
-
-            <!-- 4. TARIKH AKHIR -->
-            <div class="mb-3">
-
-                <label class="form-label">
-                    Tarikh Akhir Cuti
-                </label>
-
-                <input type="date"
-                name="tarikh_akhir"
-                class="form-control">
-
-            </div>
-
-
-            <!-- 5. SEBAB CUTI -->
-            <div class="mb-3">
-
-                <label class="form-label">
-                    Sebab Permohonan Cuti
-                </label>
-
-                <textarea name="sebab"
-                class="form-control"
-                rows="3"
-                placeholder="Nyatakan sebab permohonan cuti"></textarea>
-
-            </div>
-
-
-            <!-- BUTTON SUBMIT DAN RESET -->
-            <div class="d-grid gap-2">
-
-                <button type="submit"
-                class="btn btn-primary">
-                    Hantar Permohonan
-                </button>
-
-                <button type="reset"
-                class="btn btn-secondary">
-                    Reset
-                </button>
-
-            </div>
+          <button type="submit" class="btn btn-primary"
+                  onclick="document.getElementById('simpan').value='hantar';">Hantar</button>
 
         </form>
 
+      </div>
     </div>
 
-</div>
+  </div>
+
+  <script>
+    // link atas kanan tekan -> isi jenis simpan -> hantar borang
+    function simpanKe(jenis) {
+      document.getElementById('simpan').value = jenis;
+      document.getElementById('borang').submit();
+    }
+  </script>
+
+  <?php if ($sumber == 'cookies'): ?>
+  <script>
+    // lepas 5 saat (5000 milisaat), data dalam borang hilang
+    setTimeout(function () {
+      document.querySelectorAll('#borang input[type=text], #borang input[type=email], #borang input[type=date], #borang textarea').forEach(function (el) {
+        el.value = '';
+      });
+    }, 5000);
+  </script>
+  <?php endif; ?>
 
 </body>
 </html>
