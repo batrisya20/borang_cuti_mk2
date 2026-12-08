@@ -1,4 +1,5 @@
 <?php
+session_set_cookie_params(0);   // session hilang bila browser ditutup
 session_start();
 
 $data = [
@@ -15,7 +16,8 @@ $simpan = $_POST['simpan'] ?? '';
 // 0. Borang kosong + tekan link (bukan Hantar) -> cuma papar data yang dah ada
 if ($simpan !== 'hantar' && implode('', $data) === '') {
   unset($_SESSION['errors'], $_SESSION['old']);
-  header("Location: index.php?sumber=$simpan");
+  $_SESSION['papar'] = $simpan;
+  header("Location: index.php");
   exit;
 }
 
@@ -40,9 +42,12 @@ if ($simpan == 'session') {
   $_SESSION['data'] = $data;                   // kekal sampai tutup browser
 
 } elseif ($simpan == 'cookies') {
+  // expires = 0 -> cookie hilang bila tutup browser
   foreach ($data as $k => $v) {
-    setcookie("borang_$k", $v, time() + 300);    // hilang lepas 5 saat
+    setcookie("borang_$k", $v, 0);
   }
+  // masa tamat 3 minit (180 saat), disemak dalam index.php
+  setcookie('borang_tamat', time() + 180, 0);
 
 } elseif ($simpan == 'mysql') {
   $conn = mysqli_connect("localhost", "root", "", "db_permohonan");
@@ -60,12 +65,11 @@ if ($simpan == 'session') {
     $data['nama'], $data['no_matrik'], $data['emel'], $mula, $tamat, $data['sebab']);
   mysqli_stmt_execute($stmt);
 
-  $_SESSION['data_hantar'] = $data;            // supaya data kekal dalam borang
+  $_SESSION['data_hantar'] = $data;            // supaya data kekal dalam borang sekali
   $_SESSION['berjaya'] = 'Permohonan berjaya dihantar';
-  header("Location: index.php?sumber=hantar");
-  exit;
 }
 
-// 3. Balik ke borang dan papar data
-header("Location: index.php?sumber=$simpan");
+// 3. Balik ke borang, papar data sekali je
+$_SESSION['papar'] = $simpan;
+header("Location: index.php");
 exit;
