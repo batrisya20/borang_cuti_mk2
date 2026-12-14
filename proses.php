@@ -2,6 +2,21 @@
 session_set_cookie_params(0);   // session hilang bila browser ditutup
 session_start();
 
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+  header("Location: index.php");
+  exit;
+}
+
+// A. Butang atas kanan (Session / Cookies / MySQL): cuma papar data, tak simpan
+if (isset($_POST['papar'])) {
+  if (in_array($_POST['papar'], ['session', 'cookies', 'mysql'])) {
+    $_SESSION['papar'] = $_POST['papar'];
+  }
+  header("Location: index.php");
+  exit;
+}
+
+// B. Butang Hantar
 $data = [
   'nama'         => trim($_POST['nama'] ?? ''),
   'no_matrik'    => trim($_POST['no_matrik'] ?? ''),
@@ -11,20 +26,29 @@ $data = [
   'sebab'        => trim($_POST['sebab'] ?? '')
 ];
 
-$simpan = $_POST['simpan'] ?? '';
+// 1. Semak data (mesej error dari PHP)
+$errors = [];
 
-// 0. Borang kosong + tekan link (bukan Hantar) -> cuma papar data yang dah ada
-if ($simpan !== 'hantar' && implode('', $data) === '') {
-  unset($_SESSION['errors'], $_SESSION['old']);
-  $_SESSION['papar'] = $simpan;
-  header("Location: index.php");
-  exit;
+if ($data['nama'] === '') {
+  $errors['nama'] = 'Sila isi nama penuh';
 }
 
-// 1. Semak required (Nama dan No. Matrik)
-$errors = [];
-if ($data['nama'] === '')      $errors['nama']      = 'Nama wajib diisi';
-if ($data['no_matrik'] === '') $errors['no_matrik'] = 'No. Matrik wajib diisi';
+if ($data['no_matrik'] === '') {
+  $errors['no_matrik'] = 'Sila isi no. matrik';
+} elseif (!preg_match('/^[A-Za-z0-9]+$/', $data['no_matrik'])) {
+  $errors['no_matrik'] = 'No. matrik mesti huruf dan nombor sahaja';
+} elseif (strlen($data['no_matrik']) !== 12) {
+  $errors['no_matrik'] = 'No. matrik mestilah 12 aksara';
+}
+
+if ($data['emel'] !== '' && !filter_var($data['emel'], FILTER_VALIDATE_EMAIL)) {
+  $errors['emel'] = 'E-mel anda tidak lengkap';
+}
+
+if ($data['tarikh_mula'] !== '' && $data['tarikh_tamat'] !== ''
+    && $data['tarikh_tamat'] < $data['tarikh_mula']) {
+  $errors['tarikh_tamat'] = 'Tarikh tamat tidak boleh sebelum tarikh mula';
+}
 
 if (!empty($errors)) {
   $_SESSION['errors'] = $errors;
@@ -33,43 +57,38 @@ if (!empty($errors)) {
   exit;
 }
 
-// tarikh kosong -> NULL supaya MySQL tak error
+// 2. Simpan ke 3 tempat sekali gus
+
+// 2a. Session: hilang bila tutup browser
+$_SESSION['data'] = $data;
+
+// 2b. Cookies: ada tempoh tamat 3 minit (180 saat)
+foreach ($data as $k => $v) {
+  setcookie("borang_$k", $v, time() + 180, '/');
+}
+
+// 2c. MySQL: hanya 1 data. Belum ada -> INSERT, dah ada -> UPDATE
 $mula  = $data['tarikh_mula']  !== '' ? $data['tarikh_mula']  : null;
 $tamat = $data['tarikh_tamat'] !== '' ? $data['tarikh_tamat'] : null;
 
-// 2. Simpan ikut butang / link yang ditekan
-if ($simpan == 'session') {
-  $_SESSION['data'] = $data;                   // kekal sampai tutup browser
+$conn = mysqli_connect("localhost", "root", "", "db_permohonan");
+$r = mysqli_query($conn, "SELECT id FROM permohonan ORDER BY id LIMIT 1");
+$ada = mysqli_fetch_assoc($r);
 
-} elseif ($simpan == 'cookies') {
-  // expires = 0 -> cookie hilang bila tutup browser
-  foreach ($data as $k => $v) {
-    setcookie("borang_$k", $v, 0);
-  }
-  // masa tamat 3 minit (180 saat), disemak dalam index.php
-  setcookie('borang_tamat', time() + 180, 0);
-
-} elseif ($simpan == 'mysql') {
-  $conn = mysqli_connect("localhost", "root", "", "db_permohonan");
+if ($ada) {
+  $stmt = mysqli_prepare($conn,
+    "UPDATE permohonan SET nama=?, no_matrik=?, emel=?, tarikh_mula=?, tarikh_tamat=?, sebab=? WHERE id=?");
+  mysqli_stmt_bind_param($stmt, "ssssssi",
+    $data['nama'], $data['no_matrik'], $data['emel'], $mula, $tamat, $data['sebab'], $ada['id']);
+} else {
   $stmt = mysqli_prepare($conn,
     "INSERT INTO permohonan (nama,no_matrik,emel,tarikh_mula,tarikh_tamat,sebab) VALUES (?,?,?,?,?,?)");
   mysqli_stmt_bind_param($stmt, "ssssss",
     $data['nama'], $data['no_matrik'], $data['emel'], $mula, $tamat, $data['sebab']);
-  mysqli_stmt_execute($stmt);                  // data kekal dalam database
-
-} elseif ($simpan == 'hantar') {
-  $conn = mysqli_connect("localhost", "root", "", "db_permohonan");
-  $stmt = mysqli_prepare($conn,
-    "INSERT INTO permohonan (nama,no_matrik,emel,tarikh_mula,tarikh_tamat,sebab) VALUES (?,?,?,?,?,?)");
-  mysqli_stmt_bind_param($stmt, "ssssss",
-    $data['nama'], $data['no_matrik'], $data['emel'], $mula, $tamat, $data['sebab']);
-  mysqli_stmt_execute($stmt);
-
-  $_SESSION['data_hantar'] = $data;            // supaya data kekal dalam borang sekali
-  $_SESSION['berjaya'] = 'Permohonan berjaya dihantar';
 }
+mysqli_stmt_execute($stmt);
 
-// 3. Balik ke borang, papar data sekali je
-$_SESSION['papar'] = $simpan;
+// 3. Balik ke borang, papar data yang baru disimpan
+$_SESSION['papar'] = 'session';
 header("Location: index.php");
 exit;
